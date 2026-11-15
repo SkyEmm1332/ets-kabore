@@ -127,6 +127,7 @@
     let index = 0;
     let timer = null;
     let paused = reduceMotion;
+    let pendingVideoAdvance = false;
     let touchStartX = 0;
     let touchStartY = 0;
 
@@ -139,20 +140,42 @@
           video.load();
         }
         const promise = video.play();
-        if (promise && typeof promise.catch === "function") promise.catch(() => {});
+        if (promise && typeof promise.catch === "function") {
+          promise.catch(() => {
+            if (!slide.classList.contains("is-active") || paused) return;
+            window.clearInterval(timer);
+            timer = window.setInterval(() => setSlide(index + 1), 8000);
+          });
+        }
       } else {
         video.pause();
       }
     }
 
+    function activeVideo() {
+      return slides[index].querySelector("video");
+    }
+
     function restart() {
       window.clearInterval(timer);
-      if (paused || slides.length < 2) return;
+      if (paused || slides.length < 2 || activeVideo()) return;
       timer = window.setInterval(() => setSlide(index + 1), 8000);
     }
 
-    function setSlide(next, userInitiated = false) {
+    function resume() {
+      if (reduceMotion) return;
+      paused = false;
+      if (pendingVideoAdvance) {
+        pendingVideoAdvance = false;
+        setSlide(index + 1);
+      } else {
+        restart();
+      }
+    }
+
+    function setSlide(next) {
       index = (next + slides.length) % slides.length;
+      pendingVideoAdvance = false;
       slides.forEach((slide, i) => {
         const active = i === index;
         slide.classList.toggle("is-active", active);
@@ -164,41 +187,46 @@
         btn.setAttribute("aria-current", i === index ? "true" : "false");
       });
       if (currentEl) currentEl.textContent = String(index + 1).padStart(2, "0");
-      if (userInitiated) restart();
+      restart();
     }
 
-    if (prevBtn) prevBtn.addEventListener("click", () => setSlide(index - 1, true));
-    if (nextBtn) nextBtn.addEventListener("click", () => setSlide(index + 1, true));
-    progressButtons.forEach((btn, i) => btn.addEventListener("click", () => setSlide(i, true)));
+    if (prevBtn) prevBtn.addEventListener("click", () => setSlide(index - 1));
+    if (nextBtn) nextBtn.addEventListener("click", () => setSlide(index + 1));
+    progressButtons.forEach((btn, i) => btn.addEventListener("click", () => setSlide(i)));
+
+    slides.forEach((slide) => {
+      const video = slide.querySelector("video");
+      if (!video) return;
+      video.addEventListener("ended", () => {
+        if (slide !== slides[index]) return;
+        if (paused) {
+          pendingVideoAdvance = true;
+          return;
+        }
+        setSlide(index + 1);
+      });
+    });
 
     hero.addEventListener("mouseenter", () => {
       paused = true;
       window.clearInterval(timer);
     });
-    hero.addEventListener("mouseleave", () => {
-      if (reduceMotion) return;
-      paused = false;
-      restart();
-    });
+    hero.addEventListener("mouseleave", resume);
     hero.addEventListener("focusin", () => {
       paused = true;
       window.clearInterval(timer);
     });
     hero.addEventListener("focusout", (event) => {
-      if (reduceMotion) return;
-      if (!hero.contains(event.relatedTarget)) {
-        paused = false;
-        restart();
-      }
+      if (!hero.contains(event.relatedTarget)) resume();
     });
 
     hero.addEventListener("keydown", (event) => {
       if (event.key === "ArrowLeft") {
         event.preventDefault();
-        setSlide(index - 1, true);
+        setSlide(index - 1);
       } else if (event.key === "ArrowRight") {
         event.preventDefault();
-        setSlide(index + 1, true);
+        setSlide(index + 1);
       }
     });
 
@@ -216,7 +244,7 @@
         const dx = event.changedTouches[0].clientX - touchStartX;
         const dy = event.changedTouches[0].clientY - touchStartY;
         if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy)) {
-          setSlide(index + (dx < 0 ? 1 : -1), true);
+          setSlide(index + (dx < 0 ? 1 : -1));
         }
       },
       { passive: true }
@@ -226,7 +254,7 @@
       if (document.hidden) {
         window.clearInterval(timer);
       } else if (!paused) {
-        restart();
+        resume();
       }
     });
 
